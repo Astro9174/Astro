@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trading Journal</title>
+<style>
+body { font-family: Arial, sans-serif; margin:0; padding:20px; transition:.3s; }
+.light { background:#f4f4f4; color:#111; }
+.dark { background:#121212; color:#eee; }
+.container { max-width: 1000px; margin:auto; }
+.card { border:1px solid #666; padding:16px; border-radius:12px; margin-bottom:16px; background:inherit; }
+input, textarea, select, button { width:100%; margin:6px 0; padding:10px; border-radius:8px; border:1px solid #888; background:inherit; color:inherit; }
+button { cursor:pointer; }
+.topbar { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+.statsContainer { display:flex; gap:12px; justify-content:center; }
+canvas { display:block; margin:auto; }
+#accountBalanceDisplay { position:fixed; top:10px; right:10px; background:#333; color:#fff; padding:6px 10px; border-radius:6px; font-size:12px; font-weight:bold; display:flex; gap:6px; align-items:center; }
+.tradeGrid { display:grid; grid-template-columns: repeat(auto-fill, minmax(120px,1fr)); gap:8px; }
+.tradeSquare { border:1px solid #666; border-radius:8px; padding:6px; font-size:11px; text-align:center; background:#222; color:#fff; display:flex; flex-direction:column; justify-content:center; align-items:center; }
+.calendarGrid { display:grid; grid-template-columns: repeat(7,1fr); gap:4px; }
+.day { border-radius:6px; min-height:80px; font-size:12px; padding:6px; text-align:center; display:flex; flex-direction:column; justify-content:flex-start; align-items:center; box-shadow: 0 2px 5px rgba(0,0,0,0.2); transition: transform 0.2s; }
+.day:hover { transform: scale(1.03); }
+.green { background:#4ade80; color:#111; }
+.red { background:#ef4444; color:white; }
+.neutral { background:#e0e0e0; color:#111; }
+.modal { display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); justify-content:center; align-items:center; z-index:1000; }
+.modal img { max-width:90%; max-height:90%; border-radius:12px; }
+</style>
+</head>
+<body class="light">
+<div id="accountBalanceDisplay">
+<span id="balanceText"></span>
+<button onclick="resetAll()" style="font-size:10px;padding:2px 6px;">Reset</button>
+</div>
+<div class="container">
+<div class="topbar">
+<h1>Trading Journal</h1>
+<button onclick="toggleDarkMode()">Toggle Dark Mode</button>
+</div>
+
+<div class="card">
+<h3>Add Trade</h3>
+<input type="date" id="date">
+<input type="number" id="pnl" placeholder="PnL">
+<input type="number" step="0.1" id="rr" placeholder="RR">
+<select id="result">
+<option value="win">Win</option>
+<option value="loss">Loss</option>
+</select>
+<textarea id="journal" placeholder="Notes"></textarea>
+<input type="file" id="imageInput" accept="image/*">
+<button onclick="saveEntry()">Save Trade</button>
+</div>
+
+<div class="card">
+<h3>Stats</h3>
+<div class="statsContainer">
+<canvas id="winsChart" width="150" height="80"></canvas>
+<canvas id="lossesChart" width="150" height="80"></canvas>
+<canvas id="avgRRChart" width="150" height="80"></canvas>
+</div>
+</div>
+
+<div class="card">
+<h3>Calendar</h3>
+<input type="month" id="monthPicker">
+<div id="calendar" class="calendarGrid"></div>
+</div>
+
+<div class="card">
+<h3>All Trades</h3>
+<div id="entries" class="tradeGrid"></div>
+</div>
+</div>
+
+<div id="modal" class="modal" onclick="closeModal()">
+<img id="modalImg">
+</div>
+
+<script>
+let entries = JSON.parse(localStorage.getItem("tradingJournal") || "[]");
+let uploadedImage=null;
+let startingBalance = parseFloat(localStorage.getItem("startingBalance")) || 0;
+const dateInput=document.getElementById("date");
+const pnlInput=document.getElementById("pnl");
+const rrInput=document.getElementById("rr");
+const journalInput=document.getElementById("journal");
+dateInput.value=new Date().toISOString().slice(0,10);
+monthPicker.value=new Date().toISOString().slice(0,7);
+imageInput.addEventListener("change", e=>{ const file=e.target.files[0]; if(!file) return; const reader=new FileReader(); reader.onload=()=>uploadedImage=reader.result; reader.readAsDataURL(file);});
+
+function toggleDarkMode(){ document.body.classList.toggle("dark"); document.body.classList.toggle("light");}
+function saveEntry(){ const entry={ date: dateInput.value, pnl: parseFloat(pnlInput.value)||0, rr: parseFloat(rrInput.value)||0, result: result.value, journal: journalInput.value, image: uploadedImage }; entries.push(entry); entries.sort((a,b)=>new Date(b.date)-new Date(a.date)); localStorage.setItem("tradingJournal", JSON.stringify(entries)); pnlInput.value=""; rrInput.value=""; journalInput.value=""; uploadedImage=null; render(); renderCalendar(); renderStats();}
+function deleteEntry(i){ entries.splice(i,1); localStorage.setItem("tradingJournal", JSON.stringify(entries)); render(); renderCalendar(); renderStats();}
+function toggleTradeDetails(btn){ const content=btn.parentNode.querySelector('.tradeDetails'); content.style.display=content.style.display==='none'?'block':'none'; btn.textContent=content.style.display==='block'?'Collapse':'Expand';}
+function openImage(src){ document.getElementById('modalImg').src=src; document.getElementById('modal').style.display='flex'; }
+function closeModal(){ document.getElementById('modal').style.display='none'; }
+function resetAll(){ 
+ if(!confirm('This will erase ALL trades and reset balance. Are you sure?')) return;
+ entries=[];
+ let newBalance=prompt('Enter new starting account balance:');
+ if(newBalance===null) newBalance=0;
+ startingBalance=parseFloat(newBalance)||0;
+ localStorage.clear();
+ localStorage.setItem("startingBalance", startingBalance);
+ render(); renderCalendar(); renderStats();
+}
+function render(){ const container=document.getElementById("entries"); container.innerHTML=""; entries.sort((a,b)=>new Date(b.date)-new Date(a.date)); entries.forEach((e,i)=>{ const div=document.createElement("div"); div.className="tradeSquare"; div.innerHTML=`${e.date}<br>PnL: $${e.pnl}<br>RR: ${e.rr}<br>${e.result}<br> <button onclick='deleteEntry(${i})'>Delete</button> <button onclick='toggleTradeDetails(this)'>Expand</button> <div class='tradeDetails' style='display:none;margin-top:6px;'> Notes: ${e.journal}<br> ${e.image?`<img src='${e.image}' style='width:100%;cursor:pointer' onclick='openImage(this.src)'>`:''} </div>`; container.appendChild(div); });}
+function renderCalendar(){ const cal=document.getElementById("calendar"); cal.innerHTML=""; const [year,month]=monthPicker.value.split('-'); const days=new Date(year,month,0).getDate(); const firstDay = new Date(year, month-1, 1).getDay(); for(let i=0;i<firstDay;i++){ const div=document.createElement('div'); div.className='day neutral'; cal.appendChild(div); } for(let d=1; d<=days; d++){ const dateStr=`${year}-${month}-${String(d).padStart(2,'0')}`; const dayEntries=entries.filter(e=>e.date===dateStr); const pnlSum=dayEntries.reduce((s,e)=>s+e.pnl,0); const div=document.createElement("div"); div.className="day "+(dayEntries.length?(pnlSum>=0?'green':'red'):'neutral'); div.innerHTML=`<strong>${d}</strong><br>$${pnlSum.toFixed(0)}<br>${dayEntries.length} trades`; cal.appendChild(div); } }
+function renderStats(){ const wins=entries.filter(e=>e.result==='win').length; const losses=entries.filter(e=>e.result==='loss').length; const total=entries.length; const avgRR=total? (entries.reduce((a,b)=>a+b.rr,0)/total).toFixed(2):0; const currentBalance = startingBalance + entries.reduce((sum,e)=>sum+e.pnl,0); document.getElementById("balanceText").textContent=`$${currentBalance.toFixed(2)} | P/L: $${(currentBalance-startingBalance).toFixed(2)}`; function drawHorizontalDoughnut(canvas,value,total,label,color){ const ctx=canvas.getContext('2d'); ctx.clearRect(0,0,canvas.width,canvas.height); ctx.fillStyle=color; ctx.fillRect(0,20,(value/total)*canvas.width,40); ctx.fillStyle='#555'; ctx.fillRect((value/total)*canvas.width,20,canvas.width-(value/total)*canvas.width,40); ctx.fillStyle='#fff'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.font='12px Arial'; ctx.fillText(`${label}: ${total?Math.round(value/total*100):0}%`,canvas.width/2,40); } drawHorizontalDoughnut(document.getElementById("winsChart"), wins, total, 'Wins', '#4ade80'); drawHorizontalDoughnut(document.getElementById("lossesChart"), losses, total, 'Losses', '#ef4444'); drawHorizontalDoughnut(document.getElementById("avgRRChart"), avgRR, 5, 'Avg RR', '#3b82f6');}
+render(); renderCalendar(); renderStats();
+</script>
+</body>
+</html>
